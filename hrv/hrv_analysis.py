@@ -42,15 +42,16 @@ for f in files:
     print("=====", f, "=====")
     try:
         raw = pd.read_csv(f, header=None)[0]
-    except:
-        print("Не удалось прочитать файл", f)
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        print(f"Не удалось прочитать файл {f} ({exc})")
         continue
     print("Прочитано интервалов: ", raw.size)
 
-    clean = []
-    for v in raw:
-        if v >= MIN_RR_INTERVAL_MS and v <= MAX_RR_INTERVAL_MS:
-            clean.append(v)
+    clean = [
+        v
+        for v in raw
+        if MIN_RR_INTERVAL_MS <= v <= MAX_RR_INTERVAL_MS
+    ]
     print("Удалено выбросов: ", raw.size - len(clean))
 
     filtered = [clean[0]]
@@ -138,11 +139,11 @@ for f in files:
     y = raw_data[0]
 
     x = []
-    currentTimeStamp = 0
+    current_time_stamp = 0
 
     for record in y:
-        x.append(currentTimeStamp / 1000)
-        currentTimeStamp += record
+        x.append(current_time_stamp / 1000)
+        current_time_stamp += record
 
     plt.figure(figsize=(20, 8))
     plt.scatter(x, y)
@@ -163,20 +164,20 @@ for f in files:
     plt.savefig("output/hrv_pulsogram_" + f[-14:-4] + ".png")
     plt.close()
 
-    fData = np.fft.fft((y - y.mean()) / y.max())
+    f_data = np.fft.fft((y - y.mean()) / y.max())
     frequancy = np.fft.fftfreq(y.shape[-1])
 
-    cuttedData = frequancy[0 : len(frequancy) // 2]
-    fDataFiltered = fData[0 : len(fData) // 2]
+    cutted_data = frequancy[0 : len(frequancy) // 2]
+    f_data_filtered = f_data[0 : len(f_data) // 2]
 
-    fDataNormalised = 2 * np.abs(np.power(fDataFiltered, 2))
+    f_data_normalised = 2 * np.abs(np.power(f_data_filtered, 2))
 
     plt.figure(figsize=(20, 8))
-    plt.plot(cuttedData, fDataNormalised)
+    plt.plot(cutted_data, f_data_normalised)
     plt.savefig("output/hrv_spectrum_" + f[-14:-4] + ".png")
     plt.close()
 
-    data = np.abs(np.power(fData, 2))
+    data = np.abs(np.power(f_data, 2))
 
     hf = 0
     for i in range(len(frequancy)):
@@ -198,20 +199,20 @@ for f in files:
         if frequancy[i] >= 0 and frequancy[i] <= ULF_VLF_BOUNDARY:
             ulf += data[i]
 
-    all = hf + lf + vlf + ulf
-    print(np.round(all, 2))
+    total_band_power = hf + lf + vlf + ulf
+    print(np.round(total_band_power, 2))
 
-    print("Высокочастотный диапазон: ", np.round(hf / all, 2))
-    print("Низкочастотный диапазон: ", np.round(lf / all, 2))
-    print("Очень низкочастотный диапазон: ", np.round(vlf / all, 2))
-    print("Ультра низкочастотный компонент: ", np.round(ulf / all, 2))
+    print("Высокочастотный диапазон: ", np.round(hf / total_band_power, 2))
+    print("Низкочастотный диапазон: ", np.round(lf / total_band_power, 2))
+    print("Очень низкочастотный диапазон: ", np.round(vlf / total_band_power, 2))
+    print("Ультра низкочастотный компонент: ", np.round(ulf / total_band_power, 2))
 
     print("Индекс централизации: ", np.round((vlf + lf) / hf, 2))
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
 
-    herstIndex = nolds.hurst_rs(raw_data[0])
-    print("Индекс Херста: ", np.round(herstIndex, 2))
+    hurst_exponent = nolds.hurst_rs(raw_data[0])
+    print("Индекс Херста: ", np.round(hurst_exponent, 2))
 
     fluctuation = nolds.dfa(raw_data[0])
 
@@ -236,7 +237,7 @@ for f in files:
     rmssds.append(np.round(RMSSD, 2))
     stress.append(np.round(IN, 2))
     lfhf.append(np.round(lf / hf, 2))
-    hurst.append(np.round(herstIndex, 2))
+    hurst.append(np.round(hurst_exponent, 2))
     states.append(state)
 
 summary = pd.DataFrame(
