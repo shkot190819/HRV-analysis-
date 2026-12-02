@@ -1,13 +1,14 @@
-import pandas as pd
-import numpy as np
 import math
+
 import matplotlib
+import numpy as np
+import pandas as pd
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
-import nolds
 
 files = [
     "./hrv/data/subject_01.csv",
@@ -166,22 +167,22 @@ for f in files:
     data = np.abs(np.power(fData, 2))
 
     hf = 0
-    for i in range(0, len(frequancy)):
+    for i in range(len(frequancy)):
         if frequancy[i] >= 0.15 and frequancy[i] < 0.4:
             hf += data[i]
 
     lf = 0
-    for i in range(0, len(frequancy)):
+    for i in range(len(frequancy)):
         if frequancy[i] >= 0.04 and frequancy[i] < 0.15:
             lf += data[i]
 
     vlf = 0
-    for i in range(0, len(frequancy)):
+    for i in range(len(frequancy)):
         if frequancy[i] >= 0.015 and frequancy[i] < 0.04:
             vlf += data[i]
 
     ulf = 0
-    for i in range(0, len(frequancy)):
+    for i in range(len(frequancy)):
         if frequancy[i] >= 0 and frequancy[i] <= 0.015:
             ulf += data[i]
 
