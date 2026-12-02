@@ -26,6 +26,18 @@ lfhf = []
 hurst = []
 states = []
 
+MIN_RR_INTERVAL_MS = 300
+MAX_RR_INTERVAL_MS = 2000
+MAX_RELATIVE_RR_CHANGE = 0.2
+ULF_VLF_BOUNDARY = 0.015
+VLF_LF_BOUNDARY = 0.04
+LF_HF_BOUNDARY = 0.15
+HF_UPPER_BOUNDARY = 0.4
+SDNN_LOW_THRESHOLD = 70
+SDNN_NORMAL_THRESHOLD = 100
+TENSION_THRESHOLD = 35
+RELAXATION_THRESHOLD = 30
+
 for f in files:
     print("=====", f, "=====")
     try:
@@ -37,13 +49,13 @@ for f in files:
 
     clean = []
     for v in raw:
-        if v >= 300 and v <= 2000:
+        if v >= MIN_RR_INTERVAL_MS and v <= MAX_RR_INTERVAL_MS:
             clean.append(v)
     print("Удалено выбросов: ", raw.size - len(clean))
 
     filtered = [clean[0]]
     for i in range(1, len(clean)):
-        if abs(clean[i] - filtered[-1]) / filtered[-1] < 0.2:
+        if abs(clean[i] - filtered[-1]) / filtered[-1] < MAX_RELATIVE_RR_CHANGE:
             filtered.append(clean[i])
     print("Удалено экстрасистол: ", len(clean) - len(filtered))
 
@@ -168,22 +180,22 @@ for f in files:
 
     hf = 0
     for i in range(len(frequancy)):
-        if frequancy[i] >= 0.15 and frequancy[i] < 0.4:
+        if frequancy[i] >= LF_HF_BOUNDARY and frequancy[i] < HF_UPPER_BOUNDARY:
             hf += data[i]
 
     lf = 0
     for i in range(len(frequancy)):
-        if frequancy[i] >= 0.04 and frequancy[i] < 0.15:
+        if frequancy[i] >= VLF_LF_BOUNDARY and frequancy[i] < LF_HF_BOUNDARY:
             lf += data[i]
 
     vlf = 0
     for i in range(len(frequancy)):
-        if frequancy[i] >= 0.015 and frequancy[i] < 0.04:
+        if frequancy[i] >= ULF_VLF_BOUNDARY and frequancy[i] < VLF_LF_BOUNDARY:
             vlf += data[i]
 
     ulf = 0
     for i in range(len(frequancy)):
-        if frequancy[i] >= 0 and frequancy[i] <= 0.015:
+        if frequancy[i] >= 0 and frequancy[i] <= ULF_VLF_BOUNDARY:
             ulf += data[i]
 
     all = hf + lf + vlf + ulf
@@ -205,16 +217,16 @@ for f in files:
 
     print("Показатель флуктуации a", np.round(fluctuation, 2))
 
-    if SDNN < 70:
+    if SDNN < SDNN_LOW_THRESHOLD:
         state = "сниженная вариабельность"
-    elif SDNN < 100:
+    elif SDNN < SDNN_NORMAL_THRESHOLD:
         state = "нормальная вариабельность"
     else:
         state = "повышенная вариабельность"
 
-    if IN > 35:
+    if IN > TENSION_THRESHOLD:
         state = state + ", напряжение"
-    elif IN < 30:
+    elif IN < RELAXATION_THRESHOLD:
         state = state + ", расслабление"
     print("Состояние: ", state)
 
