@@ -56,48 +56,42 @@ def filter_rr_intervals(raw_rr_intervals):
     return pd.DataFrame(filtered)
 
 
-def calculate_basic_rr_metrics(filtered_rr_intervals):
+def calculate_basic_rr_metrics(filtered_rr_intervals_df):
     """Calculate mean, SDNN, CV, RMSSD."""
-    M = filtered_rr_intervals[0].mean()
+    M = filtered_rr_intervals_df[0].mean()
     print("Среднее значение: ", np.round(M, 2))
 
     SDNN = 0.0
-    for i in filtered_rr_intervals[0]:
+    for i in filtered_rr_intervals_df[0]:
         SDNN += math.pow(i - M, 2)
 
-    SDNN = math.sqrt(SDNN / (filtered_rr_intervals[0].size - 1))
+    SDNN = math.sqrt(SDNN / (filtered_rr_intervals_df[0].size - 1))
     print("Среднеквадратическое отклонение SDNN: ", np.round(SDNN, 2))
 
     CV = SDNN / M * 100
     print("Коэффициент вариации: ", np.round(CV, 2), "%")
 
     RMSSD = 0.0
-    for i in range(filtered_rr_intervals[0].size - 1):
-        RMSSD += math.pow(filtered_rr_intervals[0][i] - filtered_rr_intervals[0][i + 1], 2)
+    for i in range(filtered_rr_intervals_df[0].size - 1):
+        RMSSD += math.pow(filtered_rr_intervals_df[0][i] - filtered_rr_intervals_df[0][i + 1], 2)
 
-    RMSSD = math.sqrt(RMSSD / (filtered_rr_intervals[0].size - 1))
+    RMSSD = math.sqrt(RMSSD / (filtered_rr_intervals_df[0].size - 1))
     print("среднеквадратическая разностная характеристика RMSSD: ", np.round(RMSSD, 2))
     return M, SDNN, CV, RMSSD
 
 
-for f in files:
-    print("=====", f, "=====")
-    try:
-        raw_rr_intervals = pd.read_csv(f, header=None)[0]
-    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-        print(f"Не удалось прочитать файл {f} ({exc})")
-        continue
-    print("Прочитано интервалов: ", raw_rr_intervals.size)
-
-    filtered_rr_intervals = filter_rr_intervals(raw_rr_intervals)
-    M, SDNN, CV, RMSSD = calculate_basic_rr_metrics(filtered_rr_intervals)
-
+def save_rr_histogram(filtered_rr_intervals_df, output_path):
+    """Histogram for stress index."""
     plt.figure(figsize=(20, 8))
-    data = plt.hist(filtered_rr_intervals[0], bins=range(400, 1300, 50))
-    plt.savefig(f"output/hrv_hist_{f.stem}.png")
+    rr_histogram = plt.hist(filtered_rr_intervals_df[0], bins=range(400, 1300, 50))
+    plt.savefig(output_path)
     plt.close()
+    return rr_histogram
 
-    Am0 = max(data[0]) / filtered_rr_intervals[0].size * 100
+
+def calculate_stress_index(rr_histogram, filtered_rr_intervals_df):
+    """Bayevsky stress index."""
+    Am0 = max(rr_histogram[0]) / filtered_rr_intervals_df[0].size * 100
     print("Амплитуда моды: ", np.round(Am0, 4))
 
     M0 = (950 + 1000) / 2.0
@@ -105,7 +99,7 @@ for f in files:
 
     MxDMn = 0
 
-    for interval in data[0]:
+    for interval in rr_histogram[0]:
         if interval != 0:
             MxDMn += 50
 
@@ -113,17 +107,24 @@ for f in files:
 
     IN = Am0 / (2 * M0 * MxDMn) * 1000000
     print("Индекс напряжения регуляторных систем: ", np.round(IN, 2))
+    return IN
 
+
+def acf_plot(filtered_rr_intervals_df, output_path):
+    """Save autocorrelation plot."""
     fig, ax = plt.subplots(1, figsize=(60, 30))
-    x = filtered_rr_intervals[0] - filtered_rr_intervals[0].mean()
+    x = filtered_rr_intervals_df[0] - filtered_rr_intervals_df[0].mean()
     acf = np.correlate(x, x, mode="full")[x.size - 1 :] / np.sum(x**2)
     ax.stem(range(129), acf[:129])
-    plt.savefig(f"output/hrv_acf_{f.stem}.png")
+    plt.savefig(output_path)
     plt.close()
     print("Автокорреляция, сдвиг 1: ", np.round(acf[1], 2))
 
-    x_data = filtered_rr_intervals.iloc[:299]
-    y_data = filtered_rr_intervals.iloc[1:300]
+
+def scatter_plot(filtered_rr_intervals_df, output_path):
+    """Save scatter plot"""
+    x_data = filtered_rr_intervals_df.iloc[:299]
+    y_data = filtered_rr_intervals_df.iloc[1:300]
 
     plt.figure(figsize=(20, 8))
     plt.xlim(400, 1300)
@@ -143,40 +144,44 @@ for f in files:
     )
 
     ax.add_patch(ellipse)
-    plt.savefig(f"output/hrv_scatter_{f.stem}.png")
+    plt.savefig(output_path)
     plt.close()
 
-    rr_interval = filtered_rr_intervals[0]
 
+def rhythmogram_plot(filtered_rr_intervals, output_path):
     time_s = []
     current_time_stamp = 0
 
-    for record in rr_interval:
+    for record in filtered_rr_intervals:
         time_s.append(current_time_stamp / 1000)
         current_time_stamp += record
 
     plt.figure(figsize=(20, 8))
-    plt.scatter(time_s, rr_interval)
-    plt.plot(time_s, rr_interval)
+    plt.scatter(time_s, filtered_rr_intervals)
+    plt.plot(time_s, filtered_rr_intervals)
     plt.title("Кардиоритмограмма")
-    plt.savefig(f"output/hrv_rhythmogram_{f.stem}.png")
-
+    plt.savefig(output_path)
     plt.close()
+    return time_s
 
+
+def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
     xnew = np.arange(0, time_s[len(time_s) - 1], 3)
 
-    f2 = CubicSpline(time_s, rr_interval)
+    f2 = CubicSpline(time_s, filtered_rr_intervals)
     ynew = f2(xnew)
 
     plt.figure(figsize=(20, 8))
     plt.plot(xnew, ynew)
     plt.scatter(xnew, ynew)
     plt.title("Пульсограмма")
-    plt.savefig(f"output/hrv_pulsogram_{f.stem}.png")
+    plt.savefig(output_path)
     plt.close()
 
-    f_data = np.fft.fft((rr_interval - rr_interval.mean()) / rr_interval.max())
-    frequancy = np.fft.fftfreq(rr_interval.shape[-1])
+
+def spectral_analysis(filtered_rr_intervals, output_path):
+    f_data = np.fft.fft((filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max())
+    frequancy = np.fft.fftfreq(filtered_rr_intervals.shape[-1])
 
     cutted_data = frequancy[0 : len(frequancy) // 2]
     f_data_filtered = f_data[0 : len(f_data) // 2]
@@ -185,7 +190,7 @@ for f in files:
 
     plt.figure(figsize=(20, 8))
     plt.plot(cutted_data, f_data_normalised)
-    plt.savefig(f"output/hrv_spectrum_{f.stem}.png")
+    plt.savefig(output_path)
     plt.close()
 
     spectral_power = np.abs(np.power(f_data, 2))
@@ -221,14 +226,23 @@ for f in files:
     print("Индекс централизации: ", np.round((vlf + lf) / hf, 2))
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
+    return lf, hf
 
-    hurst_exponent = nolds.hurst_rs(filtered_rr_intervals[0], fit="poly")
+
+def calculation_hurst_exponent(filtered_rr_intervals):
+    hurst_exponent = nolds.hurst_rs(filtered_rr_intervals_df, fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
+    return hurst_exponent
 
-    fluctuation = nolds.dfa(filtered_rr_intervals[0], fit_exp="poly")
 
+def calculation_fluctuation(filtered_rr_intervals):
+    fluctuation = nolds.dfa(filtered_rr_intervals, fit_exp="poly")
     print("Показатель флуктуации a", np.round(fluctuation, 2))
+    return fluctuation
 
+
+def state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
+                     IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD):
     if SDNN < SDNN_LOW_THRESHOLD:
         state = "сниженная вариабельность"
     elif SDNN < SDNN_NORMAL_THRESHOLD:
@@ -241,6 +255,41 @@ for f in files:
     elif IN < RELAXATION_THRESHOLD:
         state = state + ", расслабление"
     print("Состояние: ", state)
+    return state
+
+
+for f in files:
+    print("=====", f, "=====")
+    try:
+        raw_rr_intervals = pd.read_csv(f, header=None)[0]
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        print(f"Не удалось прочитать файл {f} ({exc})")
+        continue
+    print("Прочитано интервалов: ", raw_rr_intervals.size)
+
+    filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
+    M, SDNN, CV, RMSSD = calculate_basic_rr_metrics(filtered_rr_intervals_df)
+
+    rr_histogram = save_rr_histogram(filtered_rr_intervals_df, f"output/hrv_hist_{f.stem}.png")
+
+    IN = calculate_stress_index(rr_histogram, filtered_rr_intervals_df)
+
+    acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{f.stem}.png")
+    scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{f.stem}.png")
+
+    filtered_rr_intervals = filtered_rr_intervals_df[0]
+
+    time_s = rhythmogram_plot(filtered_rr_intervals, f"output/hrv_rhythmogram_{f.stem}.png")
+
+    pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{f.stem}.png")
+
+    lf, hf = spectral_analysis(filtered_rr_intervals, f"output/hrv_spectrum_{f.stem}.png")
+
+    hurst_exponent = calculation_hurst_exponent(filtered_rr_intervals)
+    fluctuation = calculation_fluctuation(filtered_rr_intervals)
+    state = state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
+                             IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD)
+
 
     names.append(f.stem)
     means.append(np.round(M, 2))
