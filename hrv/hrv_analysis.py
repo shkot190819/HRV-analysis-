@@ -1,17 +1,20 @@
 import math
+import os
 
 import matplotlib
 import numpy as np
 import pandas as pd
 
 matplotlib.use("Agg")
+from glob import glob
+
 import matplotlib.pyplot as plt
 import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
-from glob import glob
 
 files = glob("./hrv/data/*.csv")
+os.makedirs("output", exist_ok=True)
 
 names = []
 means = []
@@ -34,21 +37,13 @@ SDNN_NORMAL_THRESHOLD = 100
 TENSION_THRESHOLD = 35
 RELAXATION_THRESHOLD = 30
 
-for f in files:
-    print("=====", f, "=====")
-    try:
-        raw = pd.read_csv(f, header=None)[0]
-    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-        print(f"Не удалось прочитать файл {f} ({exc})")
-        continue
-    print("Прочитано интервалов: ", raw.size)
-
+def filter_rr_intervals(raw_rr_intervals):
     clean = [
-        v
-        for v in raw
-        if MIN_RR_INTERVAL_MS <= v <= MAX_RR_INTERVAL_MS
+        interval
+        for interval in raw_rr_intervals
+        if MIN_RR_INTERVAL_MS <= interval <= MAX_RR_INTERVAL_MS
     ]
-    print("Удалено выбросов: ", raw.size - len(clean))
+    print("Удалено выбросов: ", raw_rr_intervals.size - len(clean))
 
     filtered = [clean[0]]
     for i in range(1, len(clean)):
@@ -56,34 +51,46 @@ for f in files:
             filtered.append(clean[i])
     print("Удалено экстрасистол: ", len(clean) - len(filtered))
 
-    raw_data = pd.DataFrame(filtered)
+    filtered_rr_intervals = pd.DataFrame(filtered)
+    return filtered_rr_intervals
 
-    M = raw_data[0].mean()
+for f in files:
+    print("=====", f, "=====")
+    try:
+        raw_rr_intervals = pd.read_csv(f, header=None)[0]
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        print(f"Не удалось прочитать файл {f} ({exc})")
+        continue
+    print("Прочитано интервалов: ", raw_rr_intervals.size)
+
+    filtered_rr_intervals = filter_rr_intervals(raw_rr_intervals)
+
+    M = filtered_rr_intervals[0].mean()
     print("Среднее значение: ", np.round(M, 2))
 
     SDNN = 0.0
-    for i in raw_data[0]:
+    for i in filtered_rr_intervals[0]:
         SDNN += math.pow(i - M, 2)
 
-    SDNN = math.sqrt(SDNN / (raw_data[0].size - 1))
+    SDNN = math.sqrt(SDNN / (filtered_rr_intervals[0].size - 1))
     print("Среднеквадратическое отклонение SDNN: ", np.round(SDNN, 2))
 
     CV = SDNN / M * 100
     print("Коэффициент вариации: ", np.round(CV, 2), "%")
 
     RMSSD = 0.0
-    for i in range(raw_data[0].size - 1):
-        RMSSD += math.pow(raw_data[0][i] - raw_data[0][i + 1], 2)
+    for i in range(filtered_rr_intervals[0].size - 1):
+        RMSSD += math.pow(filtered_rr_intervals[0][i] - filtered_rr_intervals[0][i + 1], 2)
 
-    RMSSD = math.sqrt(RMSSD / (raw_data[0].size - 1))
+    RMSSD = math.sqrt(RMSSD / (filtered_rr_intervals[0].size - 1))
     print("среднеквадратическая разностная характеристика RMSSD: ", np.round(RMSSD, 2))
 
     plt.figure(figsize=(20, 8))
-    data = plt.hist(raw_data[0], bins=range(400, 1300, 50))
+    data = plt.hist(filtered_rr_intervals[0], bins=range(400, 1300, 50))
     plt.savefig("output/hrv_hist_" + f[-14:-4] + ".png")
     plt.close()
 
-    Am0 = max(data[0]) / raw_data[0].size * 100
+    Am0 = max(data[0]) / filtered_rr_intervals[0].size * 100
     print("Амплитуда моды: ", np.round(Am0, 4))
 
     M0 = (950 + 1000) / 2.0
@@ -101,15 +108,15 @@ for f in files:
     print("Индекс напряжения регуляторных систем: ", np.round(IN, 2))
 
     fig, ax = plt.subplots(1, figsize=(60, 30))
-    x = raw_data[0] - raw_data[0].mean()
+    x = filtered_rr_intervals[0] - filtered_rr_intervals[0].mean()
     acf = np.correlate(x, x, mode="full")[x.size - 1 :] / np.sum(x**2)
     ax.stem(range(129), acf[:129])
     plt.savefig("output/hrv_acf_" + f[-14:-4] + ".png")
     plt.close()
     print("Автокорреляция, сдвиг 1: ", np.round(acf[1], 2))
 
-    x_data = raw_data.iloc[:299]
-    y_data = raw_data.iloc[1:300]
+    x_data = filtered_rr_intervals.iloc[:299]
+    y_data = filtered_rr_intervals.iloc[1:300]
 
     plt.figure(figsize=(20, 8))
     plt.xlim(400, 1300)
@@ -132,7 +139,7 @@ for f in files:
     plt.savefig("output/hrv_scatter_" + f[-14:-4] + ".png")
     plt.close()
 
-    rr_interval = raw_data[0]
+    rr_interval = filtered_rr_intervals[0]
 
     time_s = []
     current_time_stamp = 0
@@ -207,10 +214,10 @@ for f in files:
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
 
-    hurst_exponent = nolds.hurst_rs(raw_data[0], fit="poly")
+    hurst_exponent = nolds.hurst_rs(filtered_rr_intervals[0], fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
 
-    fluctuation = nolds.dfa(raw_data[0], fit_exp="poly")
+    fluctuation = nolds.dfa(filtered_rr_intervals[0], fit_exp="poly")
 
     print("Показатель флуктуации a", np.round(fluctuation, 2))
 
