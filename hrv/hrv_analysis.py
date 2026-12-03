@@ -1,20 +1,20 @@
 import math
-import os
 
 import matplotlib
 import numpy as np
 import pandas as pd
 
 matplotlib.use("Agg")
-from glob import glob
+
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
 
-files = glob("./hrv/data/*.csv")
-os.makedirs("output", exist_ok=True)
+files = sorted(Path("hrv/data").glob("*.csv"))
+Path("output").mkdir(parents=True, exist_ok=True)
 
 names = []
 means = []
@@ -37,7 +37,9 @@ SDNN_NORMAL_THRESHOLD = 100
 TENSION_THRESHOLD = 35
 RELAXATION_THRESHOLD = 30
 
+
 def filter_rr_intervals(raw_rr_intervals):
+    """Removes outliers and extrasystoles."""
     clean = [
         interval
         for interval in raw_rr_intervals
@@ -51,20 +53,11 @@ def filter_rr_intervals(raw_rr_intervals):
             filtered.append(clean[i])
     print("Удалено экстрасистол: ", len(clean) - len(filtered))
 
-    filtered_rr_intervals = pd.DataFrame(filtered)
-    return filtered_rr_intervals
+    return pd.DataFrame(filtered)
 
-for f in files:
-    print("=====", f, "=====")
-    try:
-        raw_rr_intervals = pd.read_csv(f, header=None)[0]
-    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-        print(f"Не удалось прочитать файл {f} ({exc})")
-        continue
-    print("Прочитано интервалов: ", raw_rr_intervals.size)
 
-    filtered_rr_intervals = filter_rr_intervals(raw_rr_intervals)
-
+def calculate_basic_rr_metrics(filtered_rr_intervals):
+    """Calculate mean, SDNN, CV, RMSSD."""
     M = filtered_rr_intervals[0].mean()
     print("Среднее значение: ", np.round(M, 2))
 
@@ -84,10 +77,24 @@ for f in files:
 
     RMSSD = math.sqrt(RMSSD / (filtered_rr_intervals[0].size - 1))
     print("среднеквадратическая разностная характеристика RMSSD: ", np.round(RMSSD, 2))
+    return M, SDNN, CV, RMSSD
+
+
+for f in files:
+    print("=====", f, "=====")
+    try:
+        raw_rr_intervals = pd.read_csv(f, header=None)[0]
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        print(f"Не удалось прочитать файл {f} ({exc})")
+        continue
+    print("Прочитано интервалов: ", raw_rr_intervals.size)
+
+    filtered_rr_intervals = filter_rr_intervals(raw_rr_intervals)
+    M, SDNN, CV, RMSSD = calculate_basic_rr_metrics(filtered_rr_intervals)
 
     plt.figure(figsize=(20, 8))
     data = plt.hist(filtered_rr_intervals[0], bins=range(400, 1300, 50))
-    plt.savefig("output/hrv_hist_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_hist_{f.stem}.png")
     plt.close()
 
     Am0 = max(data[0]) / filtered_rr_intervals[0].size * 100
@@ -111,7 +118,7 @@ for f in files:
     x = filtered_rr_intervals[0] - filtered_rr_intervals[0].mean()
     acf = np.correlate(x, x, mode="full")[x.size - 1 :] / np.sum(x**2)
     ax.stem(range(129), acf[:129])
-    plt.savefig("output/hrv_acf_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_acf_{f.stem}.png")
     plt.close()
     print("Автокорреляция, сдвиг 1: ", np.round(acf[1], 2))
 
@@ -136,7 +143,7 @@ for f in files:
     )
 
     ax.add_patch(ellipse)
-    plt.savefig("output/hrv_scatter_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_scatter_{f.stem}.png")
     plt.close()
 
     rr_interval = filtered_rr_intervals[0]
@@ -152,7 +159,8 @@ for f in files:
     plt.scatter(time_s, rr_interval)
     plt.plot(time_s, rr_interval)
     plt.title("Кардиоритмограмма")
-    plt.savefig("output/hrv_rhythmogram_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_rhythmogram_{f.stem}.png")
+
     plt.close()
 
     xnew = np.arange(0, time_s[len(time_s) - 1], 3)
@@ -164,7 +172,7 @@ for f in files:
     plt.plot(xnew, ynew)
     plt.scatter(xnew, ynew)
     plt.title("Пульсограмма")
-    plt.savefig("output/hrv_pulsogram_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_pulsogram_{f.stem}.png")
     plt.close()
 
     f_data = np.fft.fft((rr_interval - rr_interval.mean()) / rr_interval.max())
@@ -177,7 +185,7 @@ for f in files:
 
     plt.figure(figsize=(20, 8))
     plt.plot(cutted_data, f_data_normalised)
-    plt.savefig("output/hrv_spectrum_" + f[-14:-4] + ".png")
+    plt.savefig(f"output/hrv_spectrum_{f.stem}.png")
     plt.close()
 
     spectral_power = np.abs(np.power(f_data, 2))
@@ -234,7 +242,7 @@ for f in files:
         state = state + ", расслабление"
     print("Состояние: ", state)
 
-    names.append(f[-14:-4])
+    names.append(f.stem)
     means.append(np.round(M, 2))
     sdnns.append(np.round(SDNN, 2))
     rmssds.append(np.round(RMSSD, 2))
