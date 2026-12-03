@@ -211,10 +211,10 @@ for f in files:
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
 
-    hurst_exponent = nolds.hurst_rs(raw_data[0])
+    hurst_exponent = nolds.hurst_rs(raw_data[0], fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
 
-    fluctuation = nolds.dfa(raw_data[0])
+    fluctuation = nolds.dfa(raw_data[0], fit_exp="poly")
 
     print("Показатель флуктуации a", np.round(fluctuation, 2))
 
