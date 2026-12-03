@@ -65,7 +65,7 @@ for f in files:
     M = raw_data[0].mean()
     print("Среднее значение: ", np.round(M, 2))
 
-    SDNN = 0
+    SDNN = 0.0
     for i in raw_data[0]:
         SDNN += math.pow(i - M, 2)
 
@@ -75,7 +75,7 @@ for f in files:
     CV = SDNN / M * 100
     print("Коэффициент вариации: ", np.round(CV, 2), "%")
 
-    RMSSD = 0
+    RMSSD = 0.0
     for i in range(raw_data[0].size - 1):
         RMSSD += math.pow(raw_data[0][i] - raw_data[0][i + 1], 2)
 
@@ -126,7 +126,7 @@ for f in files:
 
     ax = plt.gca()
 
-    center = np.array([975, 975])
+    center = (975.0, 975.0)
 
     ellipse = Ellipse(
         xy=center, width=300, height=110, edgecolor="r", fc="None", ls="solid", lw=3, angle=45
@@ -136,25 +136,25 @@ for f in files:
     plt.savefig("output/hrv_scatter_" + f[-14:-4] + ".png")
     plt.close()
 
-    y = raw_data[0]
+    rr_interval = raw_data[0]
 
-    x = []
+    time_s = []
     current_time_stamp = 0
 
-    for record in y:
-        x.append(current_time_stamp / 1000)
+    for record in rr_interval:
+        time_s.append(current_time_stamp / 1000)
         current_time_stamp += record
 
     plt.figure(figsize=(20, 8))
-    plt.scatter(x, y)
-    plt.plot(x, y)
+    plt.scatter(time_s, rr_interval)
+    plt.plot(time_s, rr_interval)
     plt.title("Кардиоритмограмма")
     plt.savefig("output/hrv_rhythmogram_" + f[-14:-4] + ".png")
     plt.close()
 
-    xnew = np.arange(0, x[len(x) - 1], 3)
+    xnew = np.arange(0, time_s[len(time_s) - 1], 3)
 
-    f2 = CubicSpline(x, y)
+    f2 = CubicSpline(time_s, rr_interval)
     ynew = f2(xnew)
 
     plt.figure(figsize=(20, 8))
@@ -164,8 +164,8 @@ for f in files:
     plt.savefig("output/hrv_pulsogram_" + f[-14:-4] + ".png")
     plt.close()
 
-    f_data = np.fft.fft((y - y.mean()) / y.max())
-    frequancy = np.fft.fftfreq(y.shape[-1])
+    f_data = np.fft.fft((rr_interval - rr_interval.mean()) / rr_interval.max())
+    frequancy = np.fft.fftfreq(rr_interval.shape[-1])
 
     cutted_data = frequancy[0 : len(frequancy) // 2]
     f_data_filtered = f_data[0 : len(f_data) // 2]
@@ -177,27 +177,27 @@ for f in files:
     plt.savefig("output/hrv_spectrum_" + f[-14:-4] + ".png")
     plt.close()
 
-    data = np.abs(np.power(f_data, 2))
+    spectral_power = np.abs(np.power(f_data, 2))
 
     hf = 0
     for i in range(len(frequancy)):
         if frequancy[i] >= LF_HF_BOUNDARY and frequancy[i] < HF_UPPER_BOUNDARY:
-            hf += data[i]
+            hf += spectral_power[i]
 
     lf = 0
     for i in range(len(frequancy)):
         if frequancy[i] >= VLF_LF_BOUNDARY and frequancy[i] < LF_HF_BOUNDARY:
-            lf += data[i]
+            lf += spectral_power[i]
 
     vlf = 0
     for i in range(len(frequancy)):
         if frequancy[i] >= ULF_VLF_BOUNDARY and frequancy[i] < VLF_LF_BOUNDARY:
-            vlf += data[i]
+            vlf += spectral_power[i]
 
     ulf = 0
     for i in range(len(frequancy)):
         if frequancy[i] >= 0 and frequancy[i] <= ULF_VLF_BOUNDARY:
-            ulf += data[i]
+            ulf += spectral_power[i]
 
     total_band_power = hf + lf + vlf + ulf
     print(np.round(total_band_power, 2))
