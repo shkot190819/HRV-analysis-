@@ -9,13 +9,9 @@ import matplotlib.pyplot as plt
 import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
+from glob import glob
 
-files = [
-    "./hrv/data/subject_01.csv",
-    "./hrv/data/subject_02.csv",
-    "./hrv/data/subject_03.csv",
-    "./hrv/data/subject_04.csv",
-]
+files = glob("./hrv/data/*.csv")
 
 names = []
 means = []
