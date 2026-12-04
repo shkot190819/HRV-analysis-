@@ -13,6 +13,7 @@ import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
 
+
 files = sorted(Path("hrv/data").glob("*.csv"))
 Path("output").mkdir(parents=True, exist_ok=True)
 
@@ -36,6 +37,11 @@ SDNN_LOW_THRESHOLD = 70
 SDNN_NORMAL_THRESHOLD = 100
 TENSION_THRESHOLD = 35
 RELAXATION_THRESHOLD = 30
+
+
+def load_rr_intervals(input_path: Path) -> pd.Series:
+    """Read RR intervals from csv."""
+    return pd.read_csv(input_path, header=None)[0]
 
 
 def filter_rr_intervals(raw_rr_intervals):
@@ -230,7 +236,7 @@ def spectral_analysis(filtered_rr_intervals, output_path):
 
 
 def calculation_hurst_exponent(filtered_rr_intervals):
-    hurst_exponent = nolds.hurst_rs(filtered_rr_intervals_df, fit="poly")
+    hurst_exponent = nolds.hurst_rs(filtered_rr_intervals, fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
     return hurst_exponent
 
@@ -258,32 +264,32 @@ def state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
     return state
 
 
-for f in files:
-    print("=====", f, "=====")
+for raw_file in files:
+    print("=====", raw_file, "=====")
     try:
-        raw_rr_intervals = pd.read_csv(f, header=None)[0]
+        raw_rr_intervals = load_rr_intervals(raw_file)
     except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-        print(f"Не удалось прочитать файл {f} ({exc})")
+        print(f"Не удалось прочитать файл {raw_file} ({exc})")
         continue
     print("Прочитано интервалов: ", raw_rr_intervals.size)
 
     filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
     M, SDNN, CV, RMSSD = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
-    rr_histogram = save_rr_histogram(filtered_rr_intervals_df, f"output/hrv_hist_{f.stem}.png")
+    rr_histogram = save_rr_histogram(filtered_rr_intervals_df, f"output/hrv_hist_{raw_file.stem}.png")
 
     IN = calculate_stress_index(rr_histogram, filtered_rr_intervals_df)
 
-    acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{f.stem}.png")
-    scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{f.stem}.png")
+    acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{raw_file.stem}.png")
+    scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{raw_file.stem}.png")
 
     filtered_rr_intervals = filtered_rr_intervals_df[0]
 
-    time_s = rhythmogram_plot(filtered_rr_intervals, f"output/hrv_rhythmogram_{f.stem}.png")
+    time_s = rhythmogram_plot(filtered_rr_intervals, f"output/hrv_rhythmogram_{raw_file.stem}.png")
 
-    pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{f.stem}.png")
+    pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{raw_file.stem}.png")
 
-    lf, hf = spectral_analysis(filtered_rr_intervals, f"output/hrv_spectrum_{f.stem}.png")
+    lf, hf = spectral_analysis(filtered_rr_intervals, f"output/hrv_spectrum_{raw_file.stem}.png")
 
     hurst_exponent = calculation_hurst_exponent(filtered_rr_intervals)
     fluctuation = calculation_fluctuation(filtered_rr_intervals)
@@ -291,7 +297,7 @@ for f in files:
                              IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD)
 
 
-    names.append(f.stem)
+    names.append(raw_file.stem)
     means.append(np.round(M, 2))
     sdnns.append(np.round(SDNN, 2))
     rmssds.append(np.round(RMSSD, 2))
