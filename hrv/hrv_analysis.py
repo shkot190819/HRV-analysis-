@@ -28,7 +28,7 @@ RELAXATION_THRESHOLD = 30
 
 
 def load_rr_intervals(input_path: Path) -> pd.Series:
-    """Read RR intervals from csv."""
+    """Read RR intervals in ms from csv file."""
     return pd.read_csv(input_path, header=None)[0]
 
 
@@ -75,7 +75,7 @@ def calculate_basic_rr_metrics(filtered_rr_intervals_df):
 
 
 def save_rr_histogram(filtered_rr_intervals_df, output_path):
-    """Histogram for stress index."""
+    """Saves the RR histogram and returns its bin counts, bin edges, and plot patches."""
     plt.figure(figsize=(20, 8))
     rr_histogram = plt.hist(filtered_rr_intervals_df[0], bins=range(400, 1300, 50))
     plt.savefig(output_path)
@@ -84,7 +84,7 @@ def save_rr_histogram(filtered_rr_intervals_df, output_path):
 
 
 def calculate_stress_index(rr_histogram, filtered_rr_intervals_df):
-    """Bayevsky stress index."""
+    """Estimates the stress index using a fixed mode of 975 ms and the number of occupied RR bins."""
     Am0 = max(rr_histogram[0]) / filtered_rr_intervals_df[0].size * 100
     print("Амплитуда моды: ", np.round(Am0, 4))
 
@@ -116,7 +116,7 @@ def acf_plot(filtered_rr_intervals_df, output_path):
 
 
 def scatter_plot(filtered_rr_intervals_df, output_path):
-    """Save scatter plot"""
+    """Save scatter plot."""
     x_data = filtered_rr_intervals_df.iloc[:299]
     y_data = filtered_rr_intervals_df.iloc[1:300]
 
@@ -143,6 +143,7 @@ def scatter_plot(filtered_rr_intervals_df, output_path):
 
 
 def rhythmogram_plot(filtered_rr_intervals, output_path):
+    """Saves the rhythmogram."""
     time_s = []
     current_time_stamp = 0
 
@@ -160,6 +161,7 @@ def rhythmogram_plot(filtered_rr_intervals, output_path):
 
 
 def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
+    """Saves the pulsogram"""
     xnew = np.arange(0, time_s[len(time_s) - 1], 3)
 
     f2 = CubicSpline(time_s, filtered_rr_intervals)
@@ -174,6 +176,7 @@ def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
 
 
 def spectral_analysis(filtered_rr_intervals, output_path):
+    """Saves the RR spectrum and returns the LF and HF"""
     f_data = np.fft.fft((filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max())
     frequancy = np.fft.fftfreq(filtered_rr_intervals.shape[-1])
 
@@ -224,12 +227,14 @@ def spectral_analysis(filtered_rr_intervals, output_path):
 
 
 def calculation_hurst_exponent(filtered_rr_intervals):
+    """Estimates the Hurst exponent of the RR"""
     hurst_exponent = nolds.hurst_rs(filtered_rr_intervals, fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
     return hurst_exponent
 
 
 def calculation_fluctuation(filtered_rr_intervals):
+    """Estimates fluctuation of the RR"""
     fluctuation = nolds.dfa(filtered_rr_intervals, fit_exp="poly")
     print("Показатель флуктуации a", np.round(fluctuation, 2))
     return fluctuation
@@ -237,6 +242,7 @@ def calculation_fluctuation(filtered_rr_intervals):
 
 def state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
                      IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD):
+    """Returns a state label based on SDNN and stress-index thresholds."""
     if SDNN < SDNN_LOW_THRESHOLD:
         state = "сниженная вариабельность"
     elif SDNN < SDNN_NORMAL_THRESHOLD:
@@ -260,7 +266,7 @@ def save_summary(summary, output_path):
 
 
 def run():
-    """Orchestrate all analysis."""
+    """Orchestrates all analysis."""
     files = sorted(Path("hrv/data").glob("*.csv"))
     Path("output").mkdir(parents=True, exist_ok=True)
 
