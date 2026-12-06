@@ -1,3 +1,9 @@
+"""Пайплайн для анализа вариабельности сердечного ритма.
+
+Читает RR-интервалы из CSV-файлов, фильтрует их и рассчитывает показатели
+вариабельности. Сохраняет графики для каждой записи и общую сводку в CSV.
+"""
+
 import math
 
 import matplotlib
@@ -12,7 +18,6 @@ import matplotlib.pyplot as plt
 import nolds
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
-
 
 MIN_RR_INTERVAL_MS = 300
 MAX_RR_INTERVAL_MS = 2000
@@ -30,8 +35,9 @@ RELAXATION_THRESHOLD = 30
 class RRSummary:
     """Store summary metrics for one RR recording."""
 
-    def __init__(
+    def __init__(   # noqa: PLR0913
         self,
+        *,
         subject: str,
         mean: float,
         sdnn: float,
@@ -41,6 +47,7 @@ class RRSummary:
         hurst: float,
         state: str,
     ) -> None:
+        """Initialize the summary with metrics from one recording."""
         self.subject = subject
         self.mean = mean
         self.sdnn = sdnn
@@ -49,7 +56,6 @@ class RRSummary:
         self.lf_hf = lf_hf
         self.hurst = hurst
         self.state = state
-
 
 def load_rr_intervals(input_path: Path) -> pd.Series:
     """Read RR intervals in ms from csv file."""
@@ -76,26 +82,26 @@ def filter_rr_intervals(raw_rr_intervals):
 
 def calculate_basic_rr_metrics(filtered_rr_intervals_df):
     """Calculate mean, SDNN, CV, RMSSD."""
-    M = filtered_rr_intervals_df[0].mean()
-    print("Среднее значение: ", np.round(M, 2))
+    mean_rr = filtered_rr_intervals_df[0].mean()
+    print("Среднее значение: ", np.round(mean_rr, 2))
 
-    SDNN = 0.0
+    sdnn = 0.0
     for i in filtered_rr_intervals_df[0]:
-        SDNN += math.pow(i - M, 2)
+        sdnn += math.pow(i - mean_rr, 2)
 
-    SDNN = math.sqrt(SDNN / (filtered_rr_intervals_df[0].size - 1))
-    print("Среднеквадратическое отклонение SDNN: ", np.round(SDNN, 2))
+    sdnn = math.sqrt(sdnn / (filtered_rr_intervals_df[0].size - 1))
+    print("Среднеквадратическое отклонение SDNN: ", np.round(sdnn, 2))
 
-    CV = SDNN / M * 100
-    print("Коэффициент вариации: ", np.round(CV, 2), "%")
+    cv = sdnn / mean_rr * 100
+    print("Коэффициент вариации: ", np.round(cv, 2), "%")
 
-    RMSSD = 0.0
+    rmssd = 0.0
     for i in range(filtered_rr_intervals_df[0].size - 1):
-        RMSSD += math.pow(filtered_rr_intervals_df[0][i] - filtered_rr_intervals_df[0][i + 1], 2)
+        rmssd += math.pow(filtered_rr_intervals_df[0][i] - filtered_rr_intervals_df[0][i + 1], 2)
 
-    RMSSD = math.sqrt(RMSSD / (filtered_rr_intervals_df[0].size - 1))
-    print("среднеквадратическая разностная характеристика RMSSD: ", np.round(RMSSD, 2))
-    return M, SDNN, CV, RMSSD
+    rmssd = math.sqrt(rmssd / (filtered_rr_intervals_df[0].size - 1))
+    print("среднеквадратическая разностная характеристика RMSSD: ", np.round(rmssd, 2))
+    return mean_rr, sdnn, cv, rmssd
 
 
 def save_rr_histogram(filtered_rr_intervals_df, output_path):
@@ -108,29 +114,29 @@ def save_rr_histogram(filtered_rr_intervals_df, output_path):
 
 
 def calculate_stress_index(rr_histogram, filtered_rr_intervals_df):
-    """Estimates the stress index using a fixed mode of 975 ms and the number of occupied RR bins."""
-    Am0 = max(rr_histogram[0]) / filtered_rr_intervals_df[0].size * 100
-    print("Амплитуда моды: ", np.round(Am0, 4))
+    """Estimates the stress index using a fixed mode of 975 ms."""
+    am0 = max(rr_histogram[0]) / filtered_rr_intervals_df[0].size * 100
+    print("Амплитуда моды: ", np.round(am0, 4))
 
-    M0 = (950 + 1000) / 2.0
-    print("Мода: ", M0)
+    m0 = (950 + 1000) / 2.0
+    print("Мода: ", m0)
 
-    MxDMn = 0
+    mxdmn = 0
 
     for interval in rr_histogram[0]:
         if interval != 0:
-            MxDMn += 50
+            mxdmn += 50
 
-    print("Вариационный размах: ", np.round(MxDMn, 2))
+    print("Вариационный размах: ", np.round(mxdmn, 2))
 
-    IN = Am0 / (2 * M0 * MxDMn) * 1000000
-    print("Индекс напряжения регуляторных систем: ", np.round(IN, 2))
-    return IN
+    stress_in = am0 / (2 * m0 * mxdmn) * 1000000
+    print("Индекс напряжения регуляторных систем: ", np.round(stress_in, 2))
+    return stress_in
 
 
 def acf_plot(filtered_rr_intervals_df, output_path):
     """Save autocorrelation plot."""
-    fig, ax = plt.subplots(1, figsize=(60, 30))
+    _fig, ax = plt.subplots(1, figsize=(60, 30))
     x = filtered_rr_intervals_df[0] - filtered_rr_intervals_df[0].mean()
     acf = np.correlate(x, x, mode="full")[x.size - 1 :] / np.sum(x**2)
     ax.stem(range(129), acf[:129])
@@ -201,7 +207,8 @@ def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
 
 def spectral_analysis(filtered_rr_intervals, output_path):
     """Saves the RR spectrum and returns the LF and HF."""
-    f_data = np.fft.fft((filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max())
+    f_data = np.fft.fft(
+        (filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max())
     frequancy = np.fft.fftfreq(filtered_rr_intervals.shape[-1])
 
     cutted_data = frequancy[0 : len(frequancy) // 2]
@@ -264,19 +271,19 @@ def calculation_fluctuation(filtered_rr_intervals):
     return fluctuation
 
 
-def state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
-                     IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD):
+def state_definition(sdnn,
+                     stress_in):
     """Returns a state label based on SDNN and stress-index thresholds."""
-    if SDNN < SDNN_LOW_THRESHOLD:
+    if sdnn < SDNN_LOW_THRESHOLD:
         state = "сниженная вариабельность"
-    elif SDNN < SDNN_NORMAL_THRESHOLD:
+    elif sdnn < SDNN_NORMAL_THRESHOLD:
         state = "нормальная вариабельность"
     else:
         state = "повышенная вариабельность"
 
-    if IN > TENSION_THRESHOLD:
+    if stress_in > TENSION_THRESHOLD:
         state = state + ", напряжение"
-    elif IN < RELAXATION_THRESHOLD:
+    elif stress_in < RELAXATION_THRESHOLD:
         state = state + ", расслабление"
     print("Состояние: ", state)
     return state
@@ -306,34 +313,37 @@ def run():
         print("Прочитано интервалов: ", raw_rr_intervals.size)
 
         filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
-        M, SDNN, CV, RMSSD = calculate_basic_rr_metrics(filtered_rr_intervals_df)
+        mean_rr, sdnn, _cv, rmssd = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
-        rr_histogram = save_rr_histogram(filtered_rr_intervals_df, f"output/hrv_hist_{raw_file.stem}.png")
+        rr_histogram = save_rr_histogram(filtered_rr_intervals_df,
+                                         f"output/hrv_hist_{raw_file.stem}.png")
 
-        IN = calculate_stress_index(rr_histogram, filtered_rr_intervals_df)
+        stress_in = calculate_stress_index(rr_histogram, filtered_rr_intervals_df)
 
         acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{raw_file.stem}.png")
         scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{raw_file.stem}.png")
 
         filtered_rr_intervals = filtered_rr_intervals_df[0]
 
-        time_s = rhythmogram_plot(filtered_rr_intervals, f"output/hrv_rhythmogram_{raw_file.stem}.png")
+        time_s = rhythmogram_plot(filtered_rr_intervals,
+                                  f"output/hrv_rhythmogram_{raw_file.stem}.png")
 
-        pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{raw_file.stem}.png")
+        pulsogram_plot(filtered_rr_intervals, time_s,
+                       f"output/hrv_pulsogram_{raw_file.stem}.png")
 
-        lf, hf = spectral_analysis(filtered_rr_intervals, f"output/hrv_spectrum_{raw_file.stem}.png")
+        lf, hf = spectral_analysis(filtered_rr_intervals,
+                                   f"output/hrv_spectrum_{raw_file.stem}.png")
 
         hurst_exponent = calculation_hurst_exponent(filtered_rr_intervals)
-        fluctuation = calculation_fluctuation(filtered_rr_intervals)
-        state = state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
-                                IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD)
+        calculation_fluctuation(filtered_rr_intervals)
+        state = state_definition(sdnn, stress_in)
 
         result = RRSummary(
             subject=raw_file.stem,
-            mean=np.round(M, 2),
-            sdnn=np.round(SDNN, 2),
-            rmssd=np.round(RMSSD, 2),
-            stress_index=np.round(IN, 2),
+            mean=np.round(mean_rr, 2),
+            sdnn=np.round(sdnn, 2),
+            rmssd=np.round(rmssd, 2),
+            stress_index=np.round(stress_in, 2),
             lf_hf=np.round(lf / hf, 2),
             hurst=np.round(hurst_exponent, 2),
             state=state,
