@@ -27,6 +27,30 @@ TENSION_THRESHOLD = 35
 RELAXATION_THRESHOLD = 30
 
 
+class RRSummary:
+    """Store summary metrics for one RR recording."""
+
+    def __init__(
+        self,
+        subject: str,
+        mean: float,
+        sdnn: float,
+        rmssd: float,
+        stress_index: float,
+        lf_hf: float,
+        hurst: float,
+        state: str,
+    ) -> None:
+        self.subject = subject
+        self.mean = mean
+        self.sdnn = sdnn
+        self.rmssd = rmssd
+        self.stress_index = stress_index
+        self.lf_hf = lf_hf
+        self.hurst = hurst
+        self.state = state
+
+
 def load_rr_intervals(input_path: Path) -> pd.Series:
     """Read RR intervals in ms from csv file."""
     return pd.read_csv(input_path, header=None)[0]
@@ -161,7 +185,7 @@ def rhythmogram_plot(filtered_rr_intervals, output_path):
 
 
 def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
-    """Saves the pulsogram"""
+    """Saves the pulsogram."""
     xnew = np.arange(0, time_s[len(time_s) - 1], 3)
 
     f2 = CubicSpline(time_s, filtered_rr_intervals)
@@ -176,7 +200,7 @@ def pulsogram_plot(filtered_rr_intervals, time_s, output_path):
 
 
 def spectral_analysis(filtered_rr_intervals, output_path):
-    """Saves the RR spectrum and returns the LF and HF"""
+    """Saves the RR spectrum and returns the LF and HF."""
     f_data = np.fft.fft((filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max())
     frequancy = np.fft.fftfreq(filtered_rr_intervals.shape[-1])
 
@@ -227,14 +251,14 @@ def spectral_analysis(filtered_rr_intervals, output_path):
 
 
 def calculation_hurst_exponent(filtered_rr_intervals):
-    """Estimates the Hurst exponent of the RR"""
+    """Estimates the Hurst exponent of the RR."""
     hurst_exponent = nolds.hurst_rs(filtered_rr_intervals, fit="poly")
     print("Индекс Херста: ", np.round(hurst_exponent, 2))
     return hurst_exponent
 
 
 def calculation_fluctuation(filtered_rr_intervals):
-    """Estimates fluctuation of the RR"""
+    """Estimates fluctuation of the RR."""
     fluctuation = nolds.dfa(filtered_rr_intervals, fit_exp="poly")
     print("Показатель флуктуации a", np.round(fluctuation, 2))
     return fluctuation
@@ -270,15 +294,7 @@ def run():
     files = sorted(Path("data").glob("*.csv"))
     Path("output").mkdir(parents=True, exist_ok=True)
 
-    names = []
-    means = []
-    sdnns = []
-    rmssds = []
-    stress = []
-    lfhf = []
-    hurst = []
-    states = []
-
+    results: list[RRSummary] = []
 
     for raw_file in files:
         print("=====", raw_file, "=====")
@@ -312,28 +328,24 @@ def run():
         state = state_definition(SDNN, SDNN_LOW_THRESHOLD, SDNN_NORMAL_THRESHOLD,
                                 IN, TENSION_THRESHOLD, RELAXATION_THRESHOLD)
 
+        result = RRSummary(
+            subject=raw_file.stem,
+            mean=np.round(M, 2),
+            sdnn=np.round(SDNN, 2),
+            rmssd=np.round(RMSSD, 2),
+            stress_index=np.round(IN, 2),
+            lf_hf=np.round(lf / hf, 2),
+            hurst=np.round(hurst_exponent, 2),
+            state=state,
+        )
+        results.append(result)
 
-        names.append(raw_file.stem)
-        means.append(np.round(M, 2))
-        sdnns.append(np.round(SDNN, 2))
-        rmssds.append(np.round(RMSSD, 2))
-        stress.append(np.round(IN, 2))
-        lfhf.append(np.round(lf / hf, 2))
-        hurst.append(np.round(hurst_exponent, 2))
-        states.append(state)
 
     summary = pd.DataFrame(
-        {
-            "subject": names,
-            "mean": means,
-            "sdnn": sdnns,
-            "rmssd": rmssds,
-            "stress_index": stress,
-            "lf_hf": lfhf,
-            "hurst": hurst,
-            "state": states,
-        }
+        [vars(result) for result in results],
+        columns=["subject", "mean", "sdnn", "rmssd", "stress_index", "lf_hf", "hurst", "state"],
     )
+
     save_summary(summary, Path("output/hrv_summary.csv"))
 
 if __name__ == "__main__":
