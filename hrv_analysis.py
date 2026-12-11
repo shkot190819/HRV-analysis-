@@ -115,7 +115,8 @@ def save_rr_histogram(
 ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
     """Save the RR histogram and return its bin counts."""
     plt.figure(figsize=(20, 8))
-    bin_counts, _, _ = plt.hist(filtered_rr_intervals_df[0], bins=range(400, 1300, RR_HISTOGRAM_BIN_WIDTH_MS))
+    bin_counts, _, _ = plt.hist(filtered_rr_intervals_df[0],
+                                bins=range(400, 1300, RR_HISTOGRAM_BIN_WIDTH_MS))
     plt.savefig(output_path)
     plt.close()
     return np.asarray(bin_counts, dtype=np.float64)
@@ -217,6 +218,25 @@ def pulsogram_plot(
     plt.savefig(output_path)
     plt.close()
 
+def calculate_band_powers(
+    frequencies: np.ndarray,
+    fft_values: np.ndarray,
+) -> tuple[float, float, float, float]:
+    """Sum spectral power in the HF, LF, VLF, and ULF bands."""
+    spectral_power = np.abs(np.power(fft_values, 2))
+    hf = lf = vlf = ulf = 0
+
+    for frequency, power in zip(frequencies, spectral_power, strict=True):
+        if LF_HF_BOUNDARY <= frequency < HF_UPPER_BOUNDARY:
+            hf += power
+        if VLF_LF_BOUNDARY <= frequency < LF_HF_BOUNDARY:
+            lf += power
+        if ULF_VLF_BOUNDARY <= frequency < VLF_LF_BOUNDARY:
+            vlf += power
+        if 0 <= frequency <= ULF_VLF_BOUNDARY:
+            ulf += power
+
+    return hf, lf, vlf, ulf
 
 def spectral_analysis(
     filtered_rr_intervals: pd.Series[float], output_path: str | Path
@@ -237,27 +257,7 @@ def spectral_analysis(
     plt.savefig(output_path)
     plt.close()
 
-    spectral_power = np.abs(np.power(f_data, 2))
-
-    hf = 0
-    for i in range(len(frequancy)):
-        if frequancy[i] >= LF_HF_BOUNDARY and frequancy[i] < HF_UPPER_BOUNDARY:
-            hf += spectral_power[i]
-
-    lf = 0
-    for i in range(len(frequancy)):
-        if frequancy[i] >= VLF_LF_BOUNDARY and frequancy[i] < LF_HF_BOUNDARY:
-            lf += spectral_power[i]
-
-    vlf = 0
-    for i in range(len(frequancy)):
-        if frequancy[i] >= ULF_VLF_BOUNDARY and frequancy[i] < VLF_LF_BOUNDARY:
-            vlf += spectral_power[i]
-
-    ulf = 0
-    for i in range(len(frequancy)):
-        if frequancy[i] >= 0 and frequancy[i] <= ULF_VLF_BOUNDARY:
-            ulf += spectral_power[i]
+    hf, lf, vlf, ulf = calculate_band_powers(frequancy, f_data)
 
     total_band_power = hf + lf + vlf + ulf
     print(np.round(total_band_power, 2))
