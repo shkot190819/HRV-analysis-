@@ -12,8 +12,6 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
-matplotlib.use("Agg")
-
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -24,6 +22,8 @@ from scipy.interpolate import CubicSpline
 MIN_RR_INTERVAL_MS = 300
 MAX_RR_INTERVAL_MS = 2000
 MAX_RELATIVE_RR_CHANGE = 0.2
+FIXED_MODE_MS = 975.0
+RR_HISTOGRAM_BIN_WIDTH_MS = 50
 ULF_VLF_BOUNDARY = 0.015
 VLF_LF_BOUNDARY = 0.04
 LF_HF_BOUNDARY = 0.15
@@ -115,7 +115,7 @@ def save_rr_histogram(
 ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
     """Save the RR histogram and return its bin counts."""
     plt.figure(figsize=(20, 8))
-    bin_counts, _, _ = plt.hist(filtered_rr_intervals_df[0], bins=range(400, 1300, 50))
+    bin_counts, _, _ = plt.hist(filtered_rr_intervals_df[0], bins=range(400, 1300, RR_HISTOGRAM_BIN_WIDTH_MS))
     plt.savefig(output_path)
     plt.close()
     return np.asarray(bin_counts, dtype=np.float64)
@@ -128,19 +128,17 @@ def calculate_stress_index(
     """Estimates the stress index using a fixed mode of 975 ms."""
     am0 = max(bin_counts) / filtered_rr_intervals_df[0].size * 100
     print("Амплитуда моды: ", np.round(am0, 4))
-
-    m0 = (950 + 1000) / 2.0
-    print("Мода: ", m0)
+    print("Мода: ", FIXED_MODE_MS)
 
     mxdmn = 0
 
     for interval in bin_counts:
         if interval != 0:
-            mxdmn += 50
+            mxdmn += RR_HISTOGRAM_BIN_WIDTH_MS
 
     print("Вариационный размах: ", np.round(mxdmn, 2))
 
-    stress_in = am0 / (2 * m0 * mxdmn) * 1000000
+    stress_in = am0 / (2 * FIXED_MODE_MS * mxdmn) * 1_000_000
     print("Индекс напряжения регуляторных систем: ", np.round(stress_in, 2))
     return stress_in
 
