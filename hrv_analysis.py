@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import matplotlib
 import numpy as np
@@ -34,30 +35,18 @@ TENSION_THRESHOLD = 35
 RELAXATION_THRESHOLD = 30
 
 
+@dataclass(kw_only=True)
 class RRSummary:
     """Store summary metrics for one RR recording."""
 
-    def __init__(  # noqa: PLR0913
-        self,
-        *,
-        subject: str,
-        mean: float,
-        sdnn: float,
-        rmssd: float,
-        stress_index: float,
-        lf_hf: float,
-        hurst: float,
-        state: str,
-    ) -> None:
-        """Initialize the summary with metrics from one recording."""
-        self.subject = subject
-        self.mean = mean
-        self.sdnn = sdnn
-        self.rmssd = rmssd
-        self.stress_index = stress_index
-        self.lf_hf = lf_hf
-        self.hurst = hurst
-        self.state = state
+    subject: str
+    mean: float
+    sdnn: float
+    rmssd: float
+    stress_index: float
+    lf_hf: float
+    hurst: float
+    state: str
 
 
 def load_rr_intervals(input_path: Path) -> pd.Series:
@@ -367,11 +356,7 @@ def run() -> None:
         )
         results.append(result)
 
-    summary = pd.DataFrame(
-        [vars(result) for result in results],
-        columns=["subject", "mean", "sdnn", "rmssd", "stress_index", "lf_hf", "hurst", "state"],
-    )
-
+    summary = pd.DataFrame([vars(result) for result in results])
     save_summary(summary, Path("output/hrv_summary.csv"))
 
 
