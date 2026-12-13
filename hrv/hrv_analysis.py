@@ -5,6 +5,7 @@
 """
 
 from __future__ import annotations
+from functools import partial
 
 import math
 from dataclasses import dataclass
@@ -149,8 +150,8 @@ def calculate_stress_index(
     filtered_rr_intervals_df: pd.DataFrame,
 ) -> float:
     """Estimates the stress index using a fixed mode of 975 ms."""
-    am0 = max(bin_counts) / filtered_rr_intervals_df[0].size * 100
-    print("Амплитуда моды: ", np.round(am0, 4))
+    modal_bin_percent = max(bin_counts) / filtered_rr_intervals_df[0].size * 100
+    print("Амплитуда моды: ", np.round(modal_bin_percent, 4))
     print("Мода: ", FIXED_MODE_MS)
 
     mxdmn = 0
@@ -161,7 +162,7 @@ def calculate_stress_index(
 
     print("Вариационный размах: ", np.round(mxdmn, 2))
 
-    stress_in = am0 / (2 * FIXED_MODE_MS * mxdmn) * 1_000_000
+    stress_in = modal_bin_percent / (2 * FIXED_MODE_MS * mxdmn) * 1_000_000
     print("Индекс напряжения регуляторных систем: ", np.round(stress_in, 2))
     return stress_in
 
@@ -320,11 +321,10 @@ def calculation_hurst_exponent(filtered_rr_intervals: pd.Series[float]) -> float
     return float(hurst_exponent)
 
 
-def calculation_fluctuation(filtered_rr_intervals: pd.Series[float]) -> float:
+def calculation_fluctuation(filtered_rr_intervals: pd.Series[float]) -> None:
     """Estimates fluctuation of the RR."""
     fluctuation = nolds.dfa(filtered_rr_intervals, fit_exp="poly")
     print("Показатель флуктуации a", np.round(fluctuation, 2))
-    return float(fluctuation)
 
 
 def state_definition(sdnn: float, stress_in: float) -> tuple[str, str | None]:
@@ -346,7 +346,7 @@ def state_definition(sdnn: float, stress_in: float) -> tuple[str, str | None]:
 
 
 def save_summary(summary: pd.DataFrame, output_path: str | Path) -> None:
-    """Save and print RR summary parameters."""
+    """RR summary parameters processing."""
     summary.to_csv(output_path, index=False)
     print("=====  Сводка  =====")
     print(summary.to_string())
@@ -371,36 +371,32 @@ def run() -> None:
         filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
         mean_rr, sdnn, _cv, rmssd = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
+        plots = {
+            name: partial(save_plot, output_path=f"output/hrv_{name}_{raw_file.stem}.png")
+            for name, save_plot in (
+                ("hist", save_rr_histogram),
+                ("acf", acf_plot),
+                ("scatter", scatter_plot),
+                ("rhythmogram", rhythmogram_plot),
+                ("pulsogram", pulsogram_plot),
+                ("spectrum", save_rr_spectrum),
+            )
+        }
+
         bin_counts = calculate_rr_histogram(filtered_rr_intervals_df)
-        save_rr_histogram(bin_counts, f"output/hrv_hist_{raw_file.stem}.png")
+        plots["hist"](bin_counts)
         stress_in = calculate_stress_index(bin_counts, filtered_rr_intervals_df)
 
-        acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{raw_file.stem}.png")
-        scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{raw_file.stem}.png")
+        plots["acf"](filtered_rr_intervals_df)
+        plots["scatter"](filtered_rr_intervals_df)
 
         filtered_rr_intervals = filtered_rr_intervals_df[0]
-
         time_s = calculate_rr_time_axis(filtered_rr_intervals)
-
-        rhythmogram_plot(
-            filtered_rr_intervals,
-            time_s,
-            f"output/hrv_rhythmogram_{raw_file.stem}.png",
-        )
-        pulsogram_plot(
-            filtered_rr_intervals,
-            time_s,
-            f"output/hrv_pulsogram_{raw_file.stem}.png",
-        )
+        plots["rhythmogram"](filtered_rr_intervals, time_s)
+        plots["pulsogram"](filtered_rr_intervals, time_s)
 
         frequencies, fft_values = calculate_rr_spectrum(filtered_rr_intervals)
-
-        save_rr_spectrum(
-            frequencies,
-            fft_values,
-            f"output/hrv_spectrum_{raw_file.stem}.png",
-        )
-
+        plots["spectrum"](frequencies, fft_values)
         lf, hf = calculate_lf_hf(frequencies, fft_values)
 
         hurst_exponent = calculation_hurst_exponent(filtered_rr_intervals)
