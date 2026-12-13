@@ -49,9 +49,27 @@ class RRSummary:
     state: str
 
 
-def load_rr_intervals(input_path: Path) -> pd.Series:
-    """Read RR intervals in ms from csv file."""
-    return pd.read_csv(input_path, header=None)[0]
+def load_rr_intervals(input_path: Path) -> pd.Series[float]:
+    """Read finite numeric RR intervals in milliseconds from a CSV file."""
+    try:
+        raw_intervals = pd.read_csv(input_path, header=None)[0]
+    except (
+        OSError,
+        UnicodeDecodeError,
+        pd.errors.EmptyDataError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise ValueError(f"Не удалось прочитать CSV: {exc}") from exc
+
+    try:
+        intervals = pd.to_numeric(raw_intervals, errors="raise").astype(float)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"В колонке RR есть нечисловое значение: {exc}") from exc
+
+    if not np.isfinite(intervals).all():
+        raise ValueError("В колонке RR есть пропуски или бесконечные значения")
+
+    return intervals
 
 
 def filter_rr_intervals(raw_rr_intervals: pd.Series[float]) -> pd.DataFrame:
@@ -302,7 +320,7 @@ def save_summary(summary: pd.DataFrame, output_path: str | Path) -> None:
 
 def run() -> None:
     """Orchestrates all analysis."""
-    files = sorted(Path("data").glob("*.csv"))
+    files = sorted(Path("hrv", "data").glob("*.csv"))
     Path("output").mkdir(parents=True, exist_ok=True)
 
     results: list[RRSummary] = []
@@ -311,11 +329,11 @@ def run() -> None:
         print("=====", raw_file, "=====")
         try:
             raw_rr_intervals = load_rr_intervals(raw_file)
-        except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-            print(f"Не удалось прочитать файл {raw_file} ({exc})")
+        except ValueError as exc:
+            print(f"Пропускаю {raw_file}: {exc}")
             continue
+        
         print("Прочитано интервалов: ", raw_rr_intervals.size)
-
         filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
         mean_rr, sdnn, _cv, rmssd = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
