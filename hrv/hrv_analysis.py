@@ -5,19 +5,15 @@
 """
 
 from __future__ import annotations
-from functools import partial
 
-import math
 from dataclasses import dataclass
-
-import matplotlib
-import numpy as np
-import pandas as pd
-
+from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import nolds
+import numpy as np
+import pandas as pd
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
 
@@ -76,11 +72,9 @@ def load_rr_intervals(input_path: Path) -> pd.Series[float]:
 
 def filter_rr_intervals(raw_rr_intervals: pd.Series[float]) -> pd.DataFrame:
     """Removes outliers and extrasystoles."""
-    clean = [
-        interval
-        for interval in raw_rr_intervals
-        if MIN_RR_INTERVAL_MS <= interval <= MAX_RR_INTERVAL_MS
-    ]
+    clean = raw_rr_intervals[
+        raw_rr_intervals.between(MIN_RR_INTERVAL_MS, MAX_RR_INTERVAL_MS)
+    ].tolist()
     print("Удалено выбросов: ", raw_rr_intervals.size - len(clean))
 
     filtered = [clean[0]]
@@ -95,26 +89,21 @@ def filter_rr_intervals(raw_rr_intervals: pd.Series[float]) -> pd.DataFrame:
 def calculate_basic_rr_metrics(
     filtered_rr_intervals_df: pd.DataFrame,
 ) -> tuple[float, float, float, float]:
-    """Calculate mean, SDNN, CV, RMSSD."""
-    mean_rr = filtered_rr_intervals_df[0].mean()
-    print("Среднее значение: ", np.round(mean_rr, 2))
+    """Calculate mean, SDNN, CV, and RMSSD."""
+    rr = filtered_rr_intervals_df[0].to_numpy(dtype=float)
 
-    sdnn = 0.0
-    for i in filtered_rr_intervals_df[0]:
-        sdnn += math.pow(i - mean_rr, 2)
+    mean_rr = float(rr.mean())
+    print("Среднее значение:", np.round(mean_rr, 2))
 
-    sdnn = math.sqrt(sdnn / (filtered_rr_intervals_df[0].size - 1))
-    print("Среднеквадратическое отклонение SDNN: ", np.round(sdnn, 2))
+    sdnn = float(rr.std(ddof=1))
+    print("Среднеквадратическое отклонение SDNN:", np.round(sdnn, 2))
 
     cv = sdnn / mean_rr * 100
-    print("Коэффициент вариации: ", np.round(cv, 2), "%")
+    print("Коэффициент вариации:", np.round(cv, 2), "%")
 
-    rmssd = 0.0
-    for i in range(filtered_rr_intervals_df[0].size - 1):
-        rmssd += math.pow(filtered_rr_intervals_df[0][i] - filtered_rr_intervals_df[0][i + 1], 2)
+    rmssd = float(np.sqrt(np.mean(np.diff(rr) ** 2)))
+    print("Среднеквадратическая разностная характеристика RMSSD:", np.round(rmssd, 2))
 
-    rmssd = math.sqrt(rmssd / (filtered_rr_intervals_df[0].size - 1))
-    print("среднеквадратическая разностная характеристика RMSSD: ", np.round(rmssd, 2))
     return mean_rr, sdnn, cv, rmssd
 
 
@@ -126,7 +115,7 @@ def calculate_rr_histogram(
         filtered_rr_intervals_df[0],
         bins=RR_HISTOGRAM_BIN_EDGES_MS,
     )
-    return bin_counts.astype(np.float64)
+    return np.asarray(bin_counts, dtype=np.float64)
 
 
 def save_rr_histogram(
@@ -154,11 +143,7 @@ def calculate_stress_index(
     print("Амплитуда моды: ", np.round(modal_bin_percent, 4))
     print("Мода: ", FIXED_MODE_MS)
 
-    mxdmn = 0
-
-    for interval in bin_counts:
-        if interval != 0:
-            mxdmn += RR_HISTOGRAM_BIN_WIDTH_MS
+    mxdmn = np.count_nonzero(bin_counts) * RR_HISTOGRAM_BIN_WIDTH_MS
 
     print("Вариационный размах: ", np.round(mxdmn, 2))
 
@@ -206,15 +191,11 @@ def scatter_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: str | Path
 
 
 def calculate_rr_time_axis(filtered_rr_intervals: pd.Series[float]) -> list[float]:
-    """Return the start time of each RR interval in seconds."""
-    time_s = []
-    elapsed_ms = 0.0
-
-    for rr_interval_ms in filtered_rr_intervals:
-        time_s.append(elapsed_ms / 1_000_000)
-        elapsed_ms += rr_interval_ms
-
-    return time_s
+    """Return the start time of each RR interval."""
+    rr = filtered_rr_intervals.to_numpy(dtype=float)
+    time_ms = np.zeros(rr.size)
+    time_ms[1:] = np.cumsum(rr[:-1])
+    return list(map(float, time_ms / 1_000))
 
 
 def rhythmogram_plot(
@@ -247,25 +228,21 @@ def pulsogram_plot(
     plt.savefig(output_path)
     plt.close()
 
+
 def calculate_band_powers(
     frequencies: np.ndarray,
     fft_values: np.ndarray,
 ) -> tuple[float, float, float, float]:
     """Sum spectral power in the HF, LF, VLF, and ULF bands."""
-    spectral_power = np.abs(np.power(fft_values, 2))
-    hf = lf = vlf = ulf = 0
+    power = np.abs(np.power(fft_values, 2))
 
-    for frequency, power in zip(frequencies, spectral_power, strict=True):
-        if LF_HF_BOUNDARY <= frequency < HF_UPPER_BOUNDARY:
-            hf += power
-        if VLF_LF_BOUNDARY <= frequency < LF_HF_BOUNDARY:
-            lf += power
-        if ULF_VLF_BOUNDARY <= frequency < VLF_LF_BOUNDARY:
-            vlf += power
-        if 0 <= frequency <= ULF_VLF_BOUNDARY:
-            ulf += power
+    hf = power[(frequencies >= LF_HF_BOUNDARY) & (frequencies < HF_UPPER_BOUNDARY)].sum()
+    lf = power[(frequencies >= VLF_LF_BOUNDARY) & (frequencies < LF_HF_BOUNDARY)].sum()
+    vlf = power[(frequencies >= ULF_VLF_BOUNDARY) & (frequencies < VLF_LF_BOUNDARY)].sum()
+    ulf = power[(frequencies >= 0) & (frequencies <= ULF_VLF_BOUNDARY)].sum()
 
     return hf, lf, vlf, ulf
+
 
 def calculate_rr_spectrum(
     filtered_rr_intervals: pd.Series[float],
@@ -298,6 +275,7 @@ def calculate_lf_hf(
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
     return lf, hf
+
 
 def save_rr_spectrum(
     frequencies: np.ndarray[tuple[int], np.dtype[np.float64]],
