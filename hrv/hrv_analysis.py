@@ -204,24 +204,30 @@ def scatter_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: str | Path
     plt.close()
 
 
-def rhythmogram_plot(
-    filtered_rr_intervals: pd.Series[float], output_path: str | Path
-) -> list[float]:
-    """Saves the rhythmogram."""
+def calculate_rr_time_axis(filtered_rr_intervals: pd.Series[float]) -> list[float]:
+    """Return the start time of each RR interval in seconds."""
     time_s = []
-    current_time_stamp = 0.0
+    elapsed_ms = 0.0
 
-    for record in filtered_rr_intervals:
-        time_s.append(current_time_stamp / 1000)
-        current_time_stamp += record
+    for rr_interval_ms in filtered_rr_intervals:
+        time_s.append(elapsed_ms / 1_000_000)
+        elapsed_ms += rr_interval_ms
 
-    plt.figure(figsize=(20, 8))
-    plt.scatter(time_s, filtered_rr_intervals)
-    plt.plot(time_s, filtered_rr_intervals)
-    plt.title("Кардиоритмограмма")
-    plt.savefig(output_path)
-    plt.close()
     return time_s
+
+
+def rhythmogram_plot(
+    filtered_rr_intervals: pd.Series[float],
+    time_s: list[float],
+    output_path: str | Path,
+) -> None:
+    """Save the rhythmogram."""
+    fig, ax = plt.subplots(figsize=(20, 8))
+    ax.scatter(time_s, filtered_rr_intervals)
+    ax.plot(time_s, filtered_rr_intervals)
+    ax.set_title("Кардиоритмограмма")
+    fig.savefig(output_path)
+    plt.close(fig)
 
 
 def pulsogram_plot(
@@ -374,11 +380,18 @@ def run() -> None:
 
         filtered_rr_intervals = filtered_rr_intervals_df[0]
 
-        time_s = rhythmogram_plot(
-            filtered_rr_intervals, f"output/hrv_rhythmogram_{raw_file.stem}.png"
-        )
+        time_s = calculate_rr_time_axis(filtered_rr_intervals)
 
-        pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{raw_file.stem}.png")
+        rhythmogram_plot(
+            filtered_rr_intervals,
+            time_s,
+            f"output/hrv_rhythmogram_{raw_file.stem}.png",
+        )
+        pulsogram_plot(
+            filtered_rr_intervals,
+            time_s,
+            f"output/hrv_pulsogram_{raw_file.stem}.png",
+        )
 
         frequencies, fft_values = calculate_rr_spectrum(filtered_rr_intervals)
 
