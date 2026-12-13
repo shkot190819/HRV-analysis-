@@ -25,6 +25,7 @@ MAX_RR_INTERVAL_MS = 2000
 MAX_RELATIVE_RR_CHANGE = 0.2
 FIXED_MODE_MS = 975.0
 RR_HISTOGRAM_BIN_WIDTH_MS = 50
+RR_HISTOGRAM_BIN_EDGES_MS = range(400, 1300, RR_HISTOGRAM_BIN_WIDTH_MS)
 ULF_VLF_BOUNDARY = 0.015
 VLF_LF_BOUNDARY = 0.04
 LF_HF_BOUNDARY = 0.15
@@ -116,17 +117,31 @@ def calculate_basic_rr_metrics(
     return mean_rr, sdnn, cv, rmssd
 
 
-def save_rr_histogram(
+def calculate_rr_histogram(
     filtered_rr_intervals_df: pd.DataFrame,
-    output_path: str | Path,
 ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-    """Save the RR histogram and return its bin counts."""
-    plt.figure(figsize=(20, 8))
-    bin_counts, _, _ = plt.hist(filtered_rr_intervals_df[0],
-                                bins=range(400, 1300, RR_HISTOGRAM_BIN_WIDTH_MS))
-    plt.savefig(output_path)
-    plt.close()
-    return np.asarray(bin_counts, dtype=np.float64)
+    """Count RR intervals in each histogram bin."""
+    bin_counts, _ = np.histogram(
+        filtered_rr_intervals_df[0],
+        bins=RR_HISTOGRAM_BIN_EDGES_MS,
+    )
+    return bin_counts.astype(np.float64)
+
+
+def save_rr_histogram(
+    bin_counts: np.ndarray[tuple[int], np.dtype[np.float64]],
+    output_path: str | Path,
+) -> None:
+    """Save a plot of the RR histogram."""
+    fig, ax = plt.subplots(figsize=(20, 8))
+    ax.bar(
+        RR_HISTOGRAM_BIN_EDGES_MS[:-1],
+        bin_counts,
+        width=RR_HISTOGRAM_BIN_WIDTH_MS,
+        align="edge",
+    )
+    fig.savefig(output_path)
+    plt.close(fig)
 
 
 def calculate_stress_index(
@@ -245,30 +260,28 @@ def calculate_band_powers(
 
     return hf, lf, vlf, ulf
 
-def spectral_analysis(
-    filtered_rr_intervals: pd.Series[float], output_path: str | Path
+def calculate_rr_spectrum(
+    filtered_rr_intervals: pd.Series[float],
+) -> tuple[
+    np.ndarray[tuple[int], np.dtype[np.float64]],
+    np.ndarray[tuple[int], np.dtype[np.complex128]],
+]:
+    """Compute the FFT of the normalized RR intervals."""
+    centered_rr = filtered_rr_intervals - filtered_rr_intervals.mean()
+    fft_values = np.fft.fft(centered_rr / filtered_rr_intervals.max())
+    frequencies = np.fft.fftfreq(len(filtered_rr_intervals))
+    return frequencies, fft_values
+
+
+def calculate_lf_hf(
+    frequencies: np.ndarray[tuple[int], np.dtype[np.float64]],
+    fft_values: np.ndarray[tuple[int], np.dtype[np.complex128]],
 ) -> tuple[float, float]:
-    """Saves the RR spectrum and returns the LF and HF."""
-    f_data = np.fft.fft(
-        (filtered_rr_intervals - filtered_rr_intervals.mean()) / filtered_rr_intervals.max()
-    )
-    frequancy = np.fft.fftfreq(filtered_rr_intervals.shape[-1])
-
-    cutted_data = frequancy[0 : len(frequancy) // 2]
-    f_data_filtered = f_data[0 : len(f_data) // 2]
-
-    f_data_normalised = 2 * np.abs(np.power(f_data_filtered, 2))
-
-    plt.figure(figsize=(20, 8))
-    plt.plot(cutted_data, f_data_normalised)
-    plt.savefig(output_path)
-    plt.close()
-
-    hf, lf, vlf, ulf = calculate_band_powers(frequancy, f_data)
-
+    """Calculate LF and HF band powers from the RR spectrum."""
+    hf, lf, vlf, ulf = calculate_band_powers(frequencies, fft_values)
     total_band_power = hf + lf + vlf + ulf
-    print(np.round(total_band_power, 2))
 
+    print(np.round(total_band_power, 2))
     print("Высокочастотный диапазон: ", np.round(hf / total_band_power, 2))
     print("Низкочастотный диапазон: ", np.round(lf / total_band_power, 2))
     print("Очень низкочастотный диапазон: ", np.round(vlf / total_band_power, 2))
@@ -278,6 +291,20 @@ def spectral_analysis(
     print("Индекс вагосимпатического взаимодействия: ", np.round(lf / hf, 2))
     print("Индекс активации подкорковых нервных центров: ", np.round(lf / vlf, 2))
     return lf, hf
+
+def save_rr_spectrum(
+    frequencies: np.ndarray[tuple[int], np.dtype[np.float64]],
+    fft_values: np.ndarray[tuple[int], np.dtype[np.complex128]],
+    output_path: str | Path,
+) -> None:
+    """Save a plot of the RR spectrum."""
+    half = len(frequencies) // 2
+    plot_power = 2 * np.abs(np.power(fft_values[:half], 2))
+
+    fig, ax = plt.subplots(figsize=(20, 8))
+    ax.plot(frequencies[:half], plot_power)
+    fig.savefig(output_path)
+    plt.close(fig)
 
 
 def calculation_hurst_exponent(filtered_rr_intervals: pd.Series[float]) -> float:
@@ -294,21 +321,22 @@ def calculation_fluctuation(filtered_rr_intervals: pd.Series[float]) -> float:
     return float(fluctuation)
 
 
-def state_definition(sdnn: float, stress_in: float) -> str:
+def state_definition(sdnn: float, stress_in: float) -> tuple[str, str | None]:
     """Returns a state label based on SDNN and stress-index thresholds."""
     if sdnn < SDNN_LOW_THRESHOLD:
-        state = "сниженная вариабельность"
+        variability = "сниженная вариабельность"
     elif sdnn < SDNN_NORMAL_THRESHOLD:
-        state = "нормальная вариабельность"
+        variability = "нормальная вариабельность"
     else:
-        state = "повышенная вариабельность"
+        variability = "повышенная вариабельность"
 
+    stress_state = None
     if stress_in > TENSION_THRESHOLD:
-        state = state + ", напряжение"
+        stress_state = "напряжение"
     elif stress_in < RELAXATION_THRESHOLD:
-        state = state + ", расслабление"
-    print("Состояние: ", state)
-    return state
+        stress_state = "расслабление"
+
+    return variability, stress_state
 
 
 def save_summary(summary: pd.DataFrame, output_path: str | Path) -> None:
@@ -332,16 +360,14 @@ def run() -> None:
         except ValueError as exc:
             print(f"Пропускаю {raw_file}: {exc}")
             continue
-        
+
         print("Прочитано интервалов: ", raw_rr_intervals.size)
         filtered_rr_intervals_df = filter_rr_intervals(raw_rr_intervals)
         mean_rr, sdnn, _cv, rmssd = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
-        rr_histogram = save_rr_histogram(
-            filtered_rr_intervals_df, f"output/hrv_hist_{raw_file.stem}.png"
-        )
-
-        stress_in = calculate_stress_index(rr_histogram, filtered_rr_intervals_df)
+        bin_counts = calculate_rr_histogram(filtered_rr_intervals_df)
+        save_rr_histogram(bin_counts, f"output/hrv_hist_{raw_file.stem}.png")
+        stress_in = calculate_stress_index(bin_counts, filtered_rr_intervals_df)
 
         acf_plot(filtered_rr_intervals_df, f"output/hrv_acf_{raw_file.stem}.png")
         scatter_plot(filtered_rr_intervals_df, f"output/hrv_scatter_{raw_file.stem}.png")
@@ -354,13 +380,21 @@ def run() -> None:
 
         pulsogram_plot(filtered_rr_intervals, time_s, f"output/hrv_pulsogram_{raw_file.stem}.png")
 
-        lf, hf = spectral_analysis(
-            filtered_rr_intervals, f"output/hrv_spectrum_{raw_file.stem}.png"
+        frequencies, fft_values = calculate_rr_spectrum(filtered_rr_intervals)
+
+        save_rr_spectrum(
+            frequencies,
+            fft_values,
+            f"output/hrv_spectrum_{raw_file.stem}.png",
         )
+
+        lf, hf = calculate_lf_hf(frequencies, fft_values)
 
         hurst_exponent = calculation_hurst_exponent(filtered_rr_intervals)
         calculation_fluctuation(filtered_rr_intervals)
-        state = state_definition(sdnn, stress_in)
+        variability, stress_state = state_definition(sdnn, stress_in)
+        state = f"{variability}, {stress_state}" if stress_state is not None else variability
+        print("Состояние:", state)
 
         result = RRSummary(
             subject=raw_file.stem,
