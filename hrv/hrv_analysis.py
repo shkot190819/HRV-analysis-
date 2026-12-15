@@ -17,6 +17,7 @@ import pandas as pd
 from matplotlib.patches import Ellipse
 from scipy.interpolate import CubicSpline
 
+OUTPUT_DIR = Path("output")
 MIN_RR_INTERVAL_MS = 300
 MAX_RR_INTERVAL_MS = 2000
 MAX_RELATIVE_RR_CHANGE = 0.2
@@ -120,7 +121,7 @@ def calculate_rr_histogram(
 
 def save_rr_histogram(
     bin_counts: np.ndarray[tuple[int], np.dtype[np.float64]],
-    output_path: str | Path,
+    output_path: Path,
 ) -> None:
     """Save a plot of the RR histogram."""
     fig, ax = plt.subplots(figsize=(20, 8))
@@ -152,7 +153,7 @@ def calculate_stress_index(
     return stress_in
 
 
-def acf_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: str | Path) -> None:
+def acf_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: Path) -> None:
     """Save autocorrelation plot."""
     _fig, ax = plt.subplots(1, figsize=(60, 30))
     x = filtered_rr_intervals_df[0] - filtered_rr_intervals_df[0].mean()
@@ -163,7 +164,7 @@ def acf_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: str | Path) ->
     print("Автокорреляция, сдвиг 1: ", np.round(acf[1], 2))
 
 
-def scatter_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: str | Path) -> None:
+def scatter_plot(filtered_rr_intervals_df: pd.DataFrame, output_path: Path) -> None:
     """Save scatter plot."""
     x_data = filtered_rr_intervals_df.iloc[:299]
     y_data = filtered_rr_intervals_df.iloc[1:300]
@@ -201,7 +202,7 @@ def calculate_rr_time_axis(filtered_rr_intervals: pd.Series[float]) -> list[floa
 def rhythmogram_plot(
     filtered_rr_intervals: pd.Series[float],
     time_s: list[float],
-    output_path: str | Path,
+    output_path: Path,
 ) -> None:
     """Save the rhythmogram."""
     fig, ax = plt.subplots(figsize=(20, 8))
@@ -213,7 +214,7 @@ def rhythmogram_plot(
 
 
 def pulsogram_plot(
-    filtered_rr_intervals: pd.Series[float], time_s: list[float], output_path: str | Path
+    filtered_rr_intervals: pd.Series[float], time_s: list[float], output_path: Path
 ) -> None:
     """Saves the pulsogram."""
     xnew = np.arange(0, time_s[len(time_s) - 1], 3)
@@ -280,7 +281,7 @@ def calculate_lf_hf(
 def save_rr_spectrum(
     frequencies: np.ndarray[tuple[int], np.dtype[np.float64]],
     fft_values: np.ndarray[tuple[int], np.dtype[np.complex128]],
-    output_path: str | Path,
+    output_path: Path,
 ) -> None:
     """Save a plot of the RR spectrum."""
     half = len(frequencies) // 2
@@ -323,7 +324,7 @@ def state_definition(sdnn: float, stress_in: float) -> tuple[str, str | None]:
     return variability, stress_state
 
 
-def save_summary(summary: pd.DataFrame, output_path: str | Path) -> None:
+def save_summary(summary: pd.DataFrame, output_path: Path) -> None:
     """RR summary parameters processing."""
     summary.to_csv(output_path, index=False)
     print("=====  Сводка  =====")
@@ -333,7 +334,7 @@ def save_summary(summary: pd.DataFrame, output_path: str | Path) -> None:
 def run() -> None:
     """Orchestrates all analysis."""
     files = sorted(Path("hrv", "data").glob("*.csv"))
-    Path("output").mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     results: list[RRSummary] = []
 
@@ -350,7 +351,7 @@ def run() -> None:
         mean_rr, sdnn, _cv, rmssd = calculate_basic_rr_metrics(filtered_rr_intervals_df)
 
         plots = {
-            name: partial(save_plot, output_path=f"output/hrv_{name}_{raw_file.stem}.png")
+            name: partial(save_plot, output_path=OUTPUT_DIR / f"hrv_{name}_{raw_file.stem}.png")
             for name, save_plot in (
                 ("hist", save_rr_histogram),
                 ("acf", acf_plot),
@@ -396,7 +397,7 @@ def run() -> None:
         results.append(result)
 
     summary = pd.DataFrame([vars(result) for result in results])
-    save_summary(summary, Path("output/hrv_summary.csv"))
+    save_summary(summary, OUTPUT_DIR / "hrv_summary.csv")
 
 
 if __name__ == "__main__":
